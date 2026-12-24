@@ -29,6 +29,8 @@ Stock on hand ("what is in the drawer right now") is deliberately *not* an outpu
 
 A record of material consumed by a printjob: one usage note per (printjob x [[Slot]]), carrying grams extruded, the [[Spool]] it came off and the nozzle it passed through.
 
+The grams are the job history's per-slot slicer estimates -- the only per-slot source today; measured actuals exist only as a whole-job total -- and every usage note carries an `assumptions` entry marking them as estimates (`method: slicer_estimate`), per ADR 0011. They were never sourced from the gcode parse.
+
 Usage is material accounting. It is *not* a record of what was produced -- that is an [[Output]]. Usage deliberately does **not** reference a Model: when a printjob prints two models from one filament, the grams attributable to each model are not knowable, and the vault's rule is to record only facts, leaving estimation to query time.
 
 ## Model
@@ -71,7 +73,10 @@ The print data attributes material to a [[Slot]] -- index, colour, type, grams -
 
 Both gaps are now closed from outside the print data rather than by guessing at it. A [[Nozzle installation]] supplies the nozzle; Spoolman, reached through the printer's job history, supplies the [[Spool]]. Neither fact is ever inferred from the print data, which is why a [[Usage]] note leaves the key bare when no record answers for it.
 
-What remains genuinely unattributable is the *pairing* on a multi-slot job: the history names the spools a run used without saying which slot held which. That is recorded as a [[Review item]], never resolved by position.
+The *pairing* on a multi-slot job is no longer unattributable (ADR 0011): the per-slot
+spool field persisted in job history supplies it when present, and [[Spool installation]]
+notes supply it otherwise. A [[Review item]] is recorded only where neither answers, and
+the pairing is never resolved by position.
 
 ## Filament
 
@@ -179,6 +184,8 @@ Print data attributes material to slots, never to spools or nozzles. A slot is t
 
 The printer's own vocabulary, and the vault's older nozzle prose (`Installed in tool 2`), call this a *tool*. It is the same numbered position; `slot` is the canonical term.
 
+The slicer's extruder assignment must match the physical slots: send-time remapping of filaments to mounted slots is a standing workflow prohibition (ADR 0011), because job-history per-slot arrays stay slicer-indexed and a remap would silently misattribute grams, spool and nozzle. Like `exclude_object`, this is a standing requirement of the workflow, not an optional nicety.
+
 ## Instance
 
 One physical copy of an object on the plate. The slicer emits one instance definition per copy, which is what makes the `units` on an [[Output]] a counted fact rather than an estimate -- but only when object-exclusion output is enabled in the slicer profile. That setting is a standing requirement of the workflow, not an optional nicety.
@@ -202,11 +209,19 @@ An installation is not a wear record. Wear remains a sum of grams over the [[Usa
 
 Contradictory records -- two installations covering one slot at one moment, or one nozzle in two slots at once -- are refused rather than resolved, on the same grounds as exact [[Model]] matching: a plausible wrong link is worse than a visible hole. The refusal is recorded on the [[Usage]] note as a [[Review item]] naming the records that conflict, so that the hole is visible where the work happens.
 
+## Spool installation
+
+A human-written record that one physical [[Spool]] occupied one [[Slot]] of one printer over one interval. One note per mounting, tagged `3dprint/spool-install` and named `spool-install_<installed-date>_slot<N>_<spool-stem>` -- the spool counterpart of a [[Nozzle installation]].
+
+An installation is an interval, not an event: it carries an `installed` and a `removed` bound, and a blank `removed` means the spool is still mounted. The end bound is recorded explicitly rather than implied by the next installation in the same slot, because an implied end would silently attribute an unrecorded swap to the wrong spool, whereas an explicit end leaves a gap that can be seen and reported.
+
+It is never written by the service. Its role is fallback (ADR 0011): the per-slot spool field in job history is primary when present, and a spool installation supplies the slot-to-spool pairing for jobs whose history lacks that field -- historical jobs, and jobs printed before the firmware component lands. Contradictory records -- two spools in one slot at one moment, or one spool in two slots at once, or a spool installation that contradicts the history field -- are refused rather than resolved: the [[Usage]] note keeps a bare `spool` key with a [[Review item]] naming the records. The notes are compiled once from the owner's mounting record before the milestone-5 dry run, drafted by the agent from that record for owner verification.
+
 ## Nozzle wear
 
 Wear is measured in grams extruded through a nozzle, not hours run.
 
-Per-nozzle *time* is not available: the printer reports one duration for the whole job, and a job spreads across up to four nozzles, so attributing that duration to a nozzle would over-count it once per slot. Grams per slot is a recorded fact and excludes travel, heating and idle time, during which no material passes through the nozzle at all.
+Per-nozzle *time* is not available: the printer reports one duration for the whole job, and a job spreads across up to four nozzles, so attributing that duration to a nozzle would over-count it once per slot. Grams per slot is the history's per-slot slicer estimate, flagged as an estimate on the [[Usage]] note (ADR 0011), and excludes travel, heating and idle time, during which no material passes through the nozzle at all.
 
 Whole-job durations stay on the [[Printjob]] and are never copied onto [[Usage]].
 
